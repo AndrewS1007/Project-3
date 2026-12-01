@@ -61,10 +61,10 @@ class _CursorTargetDetector:
     def get_cursor_state(self, fallback_x, fallback_y):
         """
         Returns (target_type, screen_x, screen_y) where target_type is:
-          - 'plain'  : standard arrow, busy/disabled, or hidden
-          - 'ibeam'  : text input field (auto-opens keyboard on tap, no sticky friction)
-          - 'hand'   : clickable link / pointer hand
-          - 'resize' : standard OS resize arrows or custom app/VS Code sash handles
+- 'plain'  : standard arrow, busy/disabled, or hidden
+- 'ibeam'  : text input field (auto-opens keyboard on tap, no sticky friction)
+- 'hand'   : clickable link / pointer hand
+- 'resize' : standard OS resize arrows or custom app/VS Code sash handles
         """
         try:
             ci = _CURSORINFO()
@@ -108,15 +108,15 @@ def get_palm_aspect(pts):
 
 def is_shaka_pose(pts):
     """
-    Sensitive, rotation-invariant Shaka (thumb + pinky out; index, middle, ring curled).
-    Uses wrist-relative distances so tilted hands trigger reliably without clashing with fist scroll.
+    Deliberate, rotation-invariant Shaka (thumb + pinky clearly out; index, middle, ring tightly curled).
+    Uses wrist-relative distances so tilted hands trigger reliably without accidental misfires.
     """
     palm_len = max(_dist(pts, 9, 0), 1.0)
-    index_curled = _dist(pts, 8, 0) < _dist(pts, 6, 0) * 1.24
-    middle_curled = _dist(pts, 12, 0) < _dist(pts, 10, 0) * 1.24
-    ring_curled = _dist(pts, 16, 0) < _dist(pts, 14, 0) * 1.28
-    pinky_extended = _dist(pts, 20, 0) > _dist(pts, 18, 0) * 1.07 and _dist(pts, 20, 17) > palm_len * 0.24
-    thumb_extended = _dist(pts, 4, 5) > palm_len * 0.30 and _dist(pts, 4, 9) > palm_len * 0.52
+    index_curled = _dist(pts, 8, 0) < _dist(pts, 6, 0) * 1.05
+    middle_curled = _dist(pts, 12, 0) < _dist(pts, 10, 0) * 1.05
+    ring_curled = _dist(pts, 16, 0) < _dist(pts, 14, 0) * 1.08
+    pinky_extended = _dist(pts, 20, 0) > _dist(pts, 18, 0) * 1.20 and _dist(pts, 20, 17) > palm_len * 0.42
+    thumb_extended = _dist(pts, 4, 5) > palm_len * 0.45 and _dist(pts, 4, 9) > palm_len * 0.65
     return index_curled and middle_curled and ring_curled and pinky_extended and thumb_extended
 
 
@@ -197,7 +197,7 @@ class HandMouse:
 
     # Gesture & Drag Tuning
     ROCK_ON_HOLD_TIME = 0.25
-    SHAKA_HOLD_TIME = 0.16         # Fast, responsive Shaka hold to toggle keyboard
+    SHAKA_HOLD_TIME = 0.35         # Deliberate Shaka hold to toggle keyboard without misfires
     FIST_SCROLL_DELAY = 0.10       # Brief settle delay so transitioning into Shaka won't scroll
     FLASH_DURATION = 0.35
     SCROLL_DEADZONE = 15

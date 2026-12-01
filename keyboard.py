@@ -272,7 +272,7 @@ class _SwipeDecoder:
 class HandKeyboard:
     """
     Focus-safe, click-through Smart Auto-Docking Slab keyboard with mobile
-    tap + hold-and-swipe typing and a 5-slot clickable word suggestion bar.
+    tap + hold-and-swipe typing and a 5-slot clickable word suggestion / combo bar.
     """
 
     # Colors
@@ -294,6 +294,23 @@ class HandKeyboard:
 
     SUGGESTION_COUNT = 5
 
+    # One-tap combo pills shown in the suggestion bar when CTRL or ALT is active
+    CTRL_COMBOS = [
+        ("COPY", "c"),
+        ("PASTE", "v"),
+        ("UNDO", "z"),
+        ("ALL", "a"),
+        ("SAVE", "s"),
+    ]
+
+    ALT_COMBOS = [
+        ("TAB", Key.tab),
+        ("CLOSE", Key.f4),
+        ("BACK", Key.left),
+        ("FWD", Key.right),
+        ("MENU", Key.space),
+    ]
+
     # Interaction & Swipe Timing/Distance Tuning
     SWIPE_START_PX = 36.0
     MIN_SWIPE_UNITS = 1.15
@@ -308,14 +325,14 @@ class HandKeyboard:
         [("q", 1.0), ("w", 1.0), ("e", 1.0), ("r", 1.0), ("t", 1.0), ("y", 1.0), ("u", 1.0), ("i", 1.0), ("o", 1.0), ("p", 1.0)],
         [("a", 1.0), ("s", 1.0), ("d", 1.0), ("f", 1.0), ("g", 1.0), ("h", 1.0), ("j", 1.0), ("k", 1.0), ("l", 1.0)],
         [("SHIFT", 1.45), ("z", 1.0), ("x", 1.0), ("c", 1.0), ("v", 1.0), ("b", 1.0), ("n", 1.0), ("m", 1.0), ("BKSP", 1.55)],
-        [("123", 1.45), (",", 0.9), ("SPACE", 4.7), (".", 0.9), ("ENTER", 1.85)],
+        [("123", 1.25), ("CTRL", 0.95), ("ALT", 0.85), (",", 0.75), ("SPACE", 3.4), (".", 0.75), ("ENTER", 1.85)],
     ]
 
     SYMBOL_ROWS = [
         [("1", 1.0), ("2", 1.0), ("3", 1.0), ("4", 1.0), ("5", 1.0), ("6", 1.0), ("7", 1.0), ("8", 1.0), ("9", 1.0), ("0", 1.0)],
         [("@", 1.0), ("#", 1.0), ("$", 1.0), ("%", 1.0), ("&", 1.0), ("-", 1.0), ("+", 1.0), ("(", 1.0), (")", 1.0)],
         [("ABC", 1.45), ("!", 1.0), ("\"", 1.0), ("'", 1.0), (":", 1.0), (";", 1.0), ("/", 1.0), ("?", 1.0), ("BKSP", 1.55)],
-        [("ABC", 1.45), (",", 0.9), ("SPACE", 4.7), (".", 0.9), ("ENTER", 1.85)],
+        [("ABC", 1.25), ("CTRL", 0.95), ("ALT", 0.85), (",", 0.75), ("SPACE", 3.4), (".", 0.75), ("ENTER", 1.85)],
     ]
 
     def __init__(self, master_root, wordlist_path="wordlist.txt"):
@@ -343,6 +360,8 @@ class HandKeyboard:
         self.layer = "alpha"       # "alpha" or "symbol"
         self.shift_mode = "off"    # "off", "once", "caps"
         self.last_shift_tap = 0.0
+        self.ctrl_active = False
+        self.alt_active = False
 
         self.typed_buffer = ""             # Current prefix while tap-typing
         self.last_swiped_word = ""         # Most recent swiped word (without leading space)
@@ -350,7 +369,7 @@ class HandKeyboard:
         self.last_swiped_len = 0           # Total chars typed for Smart Backspace undo
         self.auto_space_pending = False
 
-        self.suggestion_mode = None        # None, "swipe", or "prefix"
+        self.suggestion_mode = None        # None, "swipe", "prefix", "combo_ctrl", or "combo_alt"
         self.suggestions = []              # Formatted strings shown in slots 0..4
         self.active_suggestion_idx = None  # Highlighted slot index (for swipe replacement)
 
@@ -430,6 +449,7 @@ class HandKeyboard:
     def _apply_geometry(self):
         self.x, self.y = self._compute_dock_position(self.dock)
         self.win.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
+        self.win.update_idletasks()
 
     def show(self, cursor_y=None):
         if self.is_visible:
@@ -452,6 +472,9 @@ class HandKeyboard:
         SWP_NOACTIVATE = 0x0010
         self.user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
         self.user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+        self.win.update_idletasks()
+        self.x = self.win.winfo_rootx()
+        self.y = self.win.winfo_rooty()
 
     def hide(self):
         if not self.is_visible:
@@ -459,6 +482,9 @@ class HandKeyboard:
         self.is_visible = False
         self.closed_at = time.time()
         self._reset_interaction()
+        self.ctrl_active = False
+        self.alt_active = False
+        self._refresh_modifier_visuals()
         self.auto_space_pending = False
         self.last_swiped_len = 0
         self.last_swiped_word = ""
@@ -477,6 +503,8 @@ class HandKeyboard:
     def flip_dock(self):
         self.dock = "top" if self.dock == "bottom" else "bottom"
         self._apply_geometry()
+        self.x = self.win.winfo_rootx()
+        self.y = self.win.winfo_rooty()
         self._update_dock_button_label()
 
     def get_bounds(self):
@@ -526,7 +554,7 @@ class HandKeyboard:
         self._add_key_rect("DOCK", "TOP" if self.dock == "bottom" else "BOT", dock_x1, btn_y1, dock_x2, btn_y2, is_special=True, font_size=8)
         self._add_key_rect("CLOSE", "X", close_x1, btn_y1, close_x2, btn_y2, is_special=True, font_size=10)
 
-        # 5 Clickable Word Suggestion Pills across the remaining header width
+        # 5 Clickable Word Suggestion / Combo Pills across the remaining header width
         sugg_left = 8
         sugg_right = dock_x1 - 10
         sugg_gap = 6
@@ -581,10 +609,10 @@ class HandKeyboard:
             for key_id, weight in row:
                 kw = weight * base_key_w
                 x1 = x_cursor
-                x2 = x_cursor + kw
+                x2 = x1 + kw
                 x_cursor = x2 + self.key_gap
 
-                is_special = key_id in ("SHIFT", "BKSP", "123", "ABC", "SPACE", "ENTER")
+                is_special = key_id in ("SHIFT", "BKSP", "123", "ABC", "SPACE", "ENTER", "CTRL", "ALT")
                 display = self._display_label(key_id)
                 font_size = 10 if is_special else 13
                 self._add_key_rect(key_id, display, x1, y1, x2, y2, is_special=is_special, font_size=font_size)
@@ -597,6 +625,7 @@ class HandKeyboard:
                     self.alpha_unit_centers[key_id] = (ux, uy)
 
         self._refresh_shift_visuals()
+        self._refresh_modifier_visuals()
         self._refresh_suggestions_ui()
 
     def _add_key_rect(
@@ -650,6 +679,52 @@ class HandKeyboard:
                 self.canvas.itemconfig(k["txt_id"], text=self._display_label(kid))
                 if self.hovered_key != "SHIFT":
                     self.canvas.itemconfig(k["rect_id"], fill=k["base_bg"])
+
+    def _refresh_modifier_visuals(self):
+        for kid, active in (("CTRL", self.ctrl_active), ("ALT", self.alt_active)):
+            k = self.key_map.get(kid)
+            if not k:
+                continue
+            k["base_bg"] = self.KEY_SHIFT_ON_BG if active else self.KEY_SPEC_BG
+            if self.hovered_key != kid:
+                self.canvas.itemconfig(k["rect_id"], fill=k["base_bg"])
+
+    def _update_combo_suggestions(self):
+        if self.ctrl_active:
+            labels = [label for label, _ in self.CTRL_COMBOS]
+            self._set_suggestions(labels, mode="combo_ctrl", active_idx=None)
+        elif self.alt_active:
+            labels = [label for label, _ in self.ALT_COMBOS]
+            self._set_suggestions(labels, mode="combo_alt", active_idx=None)
+        elif self.typed_buffer:
+            self._update_prefix_suggestions()
+        else:
+            self._clear_suggestions()
+
+    def _clear_modifiers(self):
+        if self.ctrl_active or self.alt_active:
+            self.ctrl_active = False
+            self.alt_active = False
+            self._refresh_modifier_visuals()
+            if self.suggestion_mode in ("combo_ctrl", "combo_alt"):
+                self._clear_suggestions()
+
+    def _send_key_with_modifiers(self, key_val, use_shift=False):
+        held = []
+        if self.ctrl_active:
+            held.append(Key.ctrl)
+        if self.alt_active:
+            held.append(Key.alt)
+        if use_shift:
+            held.append(Key.shift)
+
+        for mod in held:
+            self.kb.press(mod)
+        try:
+            self.kb.tap(key_val)
+        finally:
+            for mod in reversed(held):
+                self.kb.release(mod)
 
     def _update_dock_button_label(self):
         dock_key = self.key_map.get("DOCK")
@@ -787,6 +862,24 @@ class HandKeyboard:
             return
         chosen = self.suggestions[idx]
 
+        if self.suggestion_mode == "combo_ctrl":
+            _, target_key = self.CTRL_COMBOS[idx]
+            self._send_key_with_modifiers(target_key, use_shift=(self.shift_mode != "off"))
+            if self.shift_mode == "once":
+                self.shift_mode = "off"
+                self._refresh_shift_visuals()
+            self._clear_modifiers()
+            return
+
+        if self.suggestion_mode == "combo_alt":
+            _, target_key = self.ALT_COMBOS[idx]
+            self._send_key_with_modifiers(target_key, use_shift=(self.shift_mode != "off"))
+            if self.shift_mode == "once":
+                self.shift_mode = "off"
+                self._refresh_shift_visuals()
+            self._clear_modifiers()
+            return
+
         if self.suggestion_mode == "swipe":
             if idx == self.active_suggestion_idx:
                 return
@@ -829,6 +922,16 @@ class HandKeyboard:
             self.layer = "alpha"
             self._build_layout()
             return
+        if key_id == "CTRL":
+            self.ctrl_active = not self.ctrl_active
+            self._refresh_modifier_visuals()
+            self._update_combo_suggestions()
+            return
+        if key_id == "ALT":
+            self.alt_active = not self.alt_active
+            self._refresh_modifier_visuals()
+            self._update_combo_suggestions()
+            return
         if key_id == "SHIFT":
             if self.shift_mode == "off":
                 self.shift_mode = "once"
@@ -838,6 +941,26 @@ class HandKeyboard:
                 self.shift_mode = "off"
             self.last_shift_tap = now
             self._refresh_shift_visuals()
+            return
+
+        # If CTRL or ALT is armed, fire the key combo and clear modifiers
+        if self.ctrl_active or self.alt_active:
+            special_map = {
+                "BKSP": Key.backspace,
+                "SPACE": Key.space,
+                "ENTER": Key.enter,
+            }
+            target_key = special_map.get(key_id, key_id)
+            self._send_key_with_modifiers(target_key, use_shift=(self.shift_mode != "off"))
+            if self.shift_mode == "once":
+                self.shift_mode = "off"
+                self._refresh_shift_visuals()
+            self.typed_buffer = ""
+            self.last_swiped_len = 0
+            self.last_swiped_word = ""
+            self.swipe_prefix_space = ""
+            self.auto_space_pending = False
+            self._clear_modifiers()
             return
 
         if key_id == "BKSP":
@@ -972,7 +1095,7 @@ class HandKeyboard:
 
         # Holding
         elif is_pressed and self.was_pressed:
-            if self.press_key == "BKSP" and over_key == "BKSP":
+            if self.press_key == "BKSP" and over_key == "BKSP" and not (self.ctrl_active or self.alt_active):
                 if now >= self.bksp_next_repeat:
                     self.kb.tap(Key.backspace)
                     self.last_swiped_len = 0
@@ -987,7 +1110,13 @@ class HandKeyboard:
                     self.bksp_did_repeat = True
                     self.bksp_next_repeat = now + self.BKSP_REPEAT_INTERVAL
 
-            elif self.layer == "alpha" and self.press_key and len(self.press_key) == 1 and self.press_key.isalpha():
+            elif (
+                self.layer == "alpha"
+                and not (self.ctrl_active or self.alt_active)
+                and self.press_key
+                and len(self.press_key) == 1
+                and self.press_key.isalpha()
+            ):
                 clamped_x = max(self.pad, min(self.width - self.pad, lx))
                 clamped_y = max(self.header_h + self.pad, min(self.height - self.pad, ly))
 

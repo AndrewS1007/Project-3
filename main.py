@@ -1,3 +1,4 @@
+import ctypes
 import cv2
 import mediapipe as mp
 import time
@@ -42,6 +43,15 @@ def sort_detected_hands(results, frame_w, frame_h, mirror_handedness=True):
 
 
 def main():
+    # Ensure Win32, pynput, and Tkinter all share the same 1:1 DPI coordinate space
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
     # 1. Initialize Overlay, Mouse Controller & Focus-Safe Keyboard (shared Tk root)
     indicator = CursorIndicator(hud_corner="bottom-right")
     hand_mouse = HandMouse(default_hand="Right")
