@@ -14,6 +14,8 @@ class CursorIndicator:
         "LEFT HAND": ("LEFT HAND", "#40C4FF"),
     }
 
+    HUD_DODGE_MARGIN = 20
+
     def __init__(self, hud_corner="bottom-right"):
         self.transparent_color = "#010101"
 
@@ -81,6 +83,7 @@ class CursorIndicator:
             101, 15, text="RIGHT", fill="#40C4FF", font=("Segoe UI", 8, "bold")
         )
 
+        self.current_hud_corner = hud_corner
         self._position_corner_hud(hud_corner)
         self._apply_clickthrough(self.hud)
 
@@ -111,21 +114,40 @@ class CursorIndicator:
             style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
         )
 
-    def _position_corner_hud(self, corner):
+    def _get_corner_coords(self, corner):
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
         pad_x = 18
 
         if corner == "top-right":
-            x, y = screen_w - self.hud_width - pad_x, 16
+            return screen_w - self.hud_width - pad_x, 16
         elif corner == "top-left":
-            x, y = pad_x, 16
+            return pad_x, 16
         elif corner == "bottom-left":
-            x, y = pad_x, screen_h - self.hud_height - 58
+            return pad_x, screen_h - self.hud_height - 58
         else:  # bottom-right (just above Windows taskbar)
-            x, y = screen_w - self.hud_width - pad_x, screen_h - self.hud_height - 58
+            return screen_w - self.hud_width - pad_x, screen_h - self.hud_height - 58
 
+    def _position_corner_hud(self, corner):
+        x, y = self._get_corner_coords(corner)
         self.hud.geometry(f"{self.hud_width}x{self.hud_height}+{x}+{y}")
+        self.current_hud_corner = corner
+
+    def _update_hud_dodge(self, px, py):
+        hx, hy = self._get_corner_coords(self.current_hud_corner)
+        m = self.HUD_DODGE_MARGIN
+        over_hud = (
+            (hx - m) <= px <= (hx + self.hud_width + m)
+            and (hy - m) <= py <= (hy + self.hud_height + m)
+        )
+        if over_hud:
+            opposite = {
+                "bottom-right": "bottom-left",
+                "bottom-left": "bottom-right",
+                "top-right": "top-left",
+                "top-left": "top-right",
+            }
+            self._position_corner_hud(opposite.get(self.current_hud_corner, "bottom-left"))
 
     def _update_corner_hud(self, active_hand, is_active):
         hud_state = (active_hand, is_active)
@@ -151,12 +173,13 @@ class CursorIndicator:
         self.last_hud_state = hud_state
 
     def update(self, state=None, active_hand="Right", is_active=True):
+        px, py = self.root.winfo_pointerxy()
+        self._update_hud_dodge(px, py)
         self._update_corner_hud(active_hand, is_active)
         config = self.STATES.get(state) if state else None
 
         if config:
             text, color = config
-            px, py = self.root.winfo_pointerxy()
             screen_w = self.root.winfo_screenwidth()
             screen_h = self.root.winfo_screenheight()
 

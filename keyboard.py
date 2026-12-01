@@ -457,8 +457,8 @@ class HandKeyboard:
         if (time.time() - self.closed_at) < self.CLOSE_COOLDOWN_SEC:
             return
 
-        if cursor_y is not None:
-            self.dock = "top" if cursor_y > (self.screen_h * 0.62) else "bottom"
+        # Always spawn docked at the bottom regardless of cursor position
+        self.dock = "bottom"
 
         self._apply_geometry()
         self._update_dock_button_label()
