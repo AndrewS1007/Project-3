@@ -17,8 +17,9 @@ A Windows computer vision application using OpenCV and MediaPipe that lets you c
 Download and extract the latest `.zip` from the GitHub Releases page, then run `HandTracker.exe`.
 
 **Run from Source**
+
 python -m venv venv && .\venv\Scripts\activate
-pip install opencv-python mediapipe numpy pynput
+pip install opencv-python mediapipe numpy pynput &&
 python main.py
 
 ## 3. External Libraries & Data Sources
