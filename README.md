@@ -8,7 +8,6 @@ A Windows computer vision application using OpenCV and MediaPipe that lets you c
 * 
 * **Limitations & Known Issues:**
   * **Windows-only:** Relies on Win32 APIs (`ctypes.windll`) for cursor-shape detection.
-  * **OS Security Restrictions:** Windows blocks software initiated Ctrl+Alt+Del.
   * **Out of Scope / Environment:** Multi-monitor support is excluded.
 
 ## 2. Build & Run
